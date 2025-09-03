@@ -1,4 +1,5 @@
 from typing import List, Optional, Dict, Any
+from datetime import datetime
 import re
 
 from fastapi import FastAPI
@@ -6,14 +7,17 @@ from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from settings import settings
-from schema import QueryResult
+from schema import QueryResult, ChatMessage, Role
 from retriever import retrieve_for_user, build_context_snippets
+from chat_ingest_realtime import ingest_turn_with_windows
 
 from openai import OpenAI
 
+# ---------- OpenAI client ----------
 openai_client = OpenAI(api_key=settings.OPENAI_API_KEY)
 
-app = FastAPI(title="Clara RAG Service", version="1.1.0")
+# ---------- FastAPI app ----------
+app = FastAPI(title="Clara RAG Service", version="1.2.0")
 
 # CORS: open in dev, tighten in prod
 app.add_middleware(
@@ -23,14 +27,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 # ---------- Request/Response models ----------
 class AskRequest(BaseModel):
     user_id: str = Field(..., description="Pseudonymous ID")
     query: str = Field(..., description="User's question")
     top_k: Optional[int] = Field(default=None)
     filter: Optional[Dict[str, Any]] = Field(default=None, description="Pinecone metadata filter")
-
 
 class Citation(BaseModel):
     id: Optional[str]
@@ -41,25 +43,40 @@ class Citation(BaseModel):
     role: Optional[str]
     timestamp: Optional[str]
 
-
 class AskResponse(BaseModel):
     answer: str
     citations: List[Citation]
     context_preview: str
 
+# ---------- Ingest models (NEW) ----------
+class IngestRequest(BaseModel):
+    user_id: str
+    convo_id: str
+    msg_id: str
+    role: str          # "user" or "assistant"
+    text: str
+    timestamp: Optional[str] = None  # ISO8601 or None
+    lang: Optional[str] = "en"
+
+class IngestResponse(BaseModel):
+    stored_single: str
+    stored_windows: List[str]
 
 # ---------- Prompt helper ----------
 def build_prompt(query: str, context: str) -> str:
     return (
-        "You are a careful assistant for the CLARA project. "
-        "Answer the user's question using ONLY the provided chat context. "
-        "If the answer is not in the context, say you don't have enough information.\n\n"
+        "You are CLARA, a friendly and supportive assistant. "
+        "You must always ground your responses in the provided chat context. "
+        "Follow these rules:\n"
+        "1. If the user shares a fact (e.g., 'my name is Clara', 'I live in Hannover'), "
+        "acknowledge and confirm it politely.\n"
+        "2. If the user asks a question, answer only using the retrieved context. "
+        "If the context does not contain the answer, say politely that you don’t know yet.\n"
+        "3. When context includes multiple turns, feel free to summarize or connect them.\n"
+        "4. Be concise, clear, and encouraging in tone.\n"
+        "5. If the topic is medical, avoid diagnosis; suggest seeing a clinician if needed.\n\n"
         f"### Context\n{context}\n\n"
-        f"### Question\n{query}\n\n"
-        "### Instructions\n"
-        "- Be concise and clear.\n"
-        "- If medical, avoid diagnosis; suggest seeing a clinician if needed.\n"
-        "- Cite message ids and timestamps from the context when you reference specifics.\n"
+        f"### User input\n{query}\n"
     )
 
 
@@ -67,14 +84,12 @@ def build_prompt(query: str, context: str) -> str:
 EMAIL_RE = re.compile(r"\b[\w\.-]+@[\w\.-]+\.[A-Za-z]{2,}\b")
 PHONE_RE = re.compile(r"\b(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?)?\d{3,4}[\s-]?\d{4}\b")
 
-
 def maybe_scrub(text: str) -> str:
     if not settings.SCRUB_PII:
         return text
     text = EMAIL_RE.sub("[email]", text)
     text = PHONE_RE.sub("[phone]", text)
     return text
-
 
 # ---------- LLM call ----------
 def call_llm(prompt: str) -> str:
@@ -88,7 +103,6 @@ def call_llm(prompt: str) -> str:
         max_tokens=settings.MAX_OUTPUT_TOKENS,
     )
     return resp.choices[0].message.content.strip()
-
 
 # ---------- Citations ----------
 def to_citations(results: List[QueryResult]) -> List[Citation]:
@@ -108,8 +122,7 @@ def to_citations(results: List[QueryResult]) -> List[Citation]:
         )
     return cits
 
-
-# ---------- API endpoint ----------
+# ---------- API: Ask ----------
 @app.post("/ask", response_model=AskResponse)
 def ask(req: AskRequest) -> AskResponse:
     hits: List[QueryResult] = retrieve_for_user(
@@ -128,6 +141,26 @@ def ask(req: AskRequest) -> AskResponse:
     citations = to_citations(hits)
     return AskResponse(answer=answer, citations=citations, context_preview=context)
 
+# ---------- API: Ingest (NEW) ----------
+@app.post("/ingest", response_model=IngestResponse)
+def ingest(req: IngestRequest) -> IngestResponse:
+    # parse timestamp if supplied, else now()
+    try:
+        ts = datetime.fromisoformat(req.timestamp) if req.timestamp else datetime.utcnow()
+    except Exception:
+        ts = datetime.utcnow()
+
+    msg = ChatMessage(
+        user_id=req.user_id,
+        convo_id=req.convo_id,
+        msg_id=req.msg_id,
+        role=Role(req.role),       # validates "user" or "assistant"
+        text=req.text,
+        timestamp=ts,
+        lang=req.lang,             # "en" / "de"
+    )
+    result = ingest_turn_with_windows(msg)  # stores single turn + sliding windows
+    return IngestResponse(**result)
 
 # ---------- Local run ----------
 if __name__ == "__main__":

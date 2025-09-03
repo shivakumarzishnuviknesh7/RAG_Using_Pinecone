@@ -39,7 +39,7 @@ def retrieve_for_user(
     ns = user_namespace(user_id)
 
     # Always restrict to user/assistant only
-    role_filter = {"role": {"$in": ["user", "assistant"]}}
+    role_filter = {"role": {"$in": ["user", "assistant","window"]}}
     use_filter = _merge_filters(role_filter, metadata_filter)
 
     res = index.query(

@@ -16,8 +16,8 @@ class Settings(BaseSettings):
 
     # --- Embeddings ---
     EMBEDDING_PROVIDER: str = "openai"
-    EMBEDDING_MODEL: str = "text-embedding-3-large"
-    EMBED_DIM: int = 3072
+    EMBEDDING_MODEL: str = "text-embedding-3-small"
+    EMBED_DIM: int = 1536
     EMBED_BATCH_SIZE: int = 100
 
     # --- OpenAI ---
