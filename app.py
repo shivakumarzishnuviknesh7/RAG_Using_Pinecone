@@ -1,3 +1,8 @@
+# Streamlit frontend for CLARA
+# - Handles chat UI
+# - Calls FastAPI backend for ingest + ask
+
+
 import os
 import uuid
 import datetime

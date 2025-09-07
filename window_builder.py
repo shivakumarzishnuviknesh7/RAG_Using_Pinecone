@@ -1,4 +1,8 @@
-# window_builder.py
+# Sliding window builder
+# - Creates sub-conversation chunks
+# - Deduplication + filtering
+
+
 from __future__ import annotations
 from typing import List, Tuple
 import hashlib

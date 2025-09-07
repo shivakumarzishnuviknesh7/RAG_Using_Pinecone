@@ -1,3 +1,8 @@
+# Manual ingestion script
+# - Embeds messages
+# - Stores single + sliding window vectors in Pinecone
+
+
 from __future__ import annotations
 
 from typing import Optional, List, Deque, Dict

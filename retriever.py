@@ -1,3 +1,10 @@
+# Retriever logic
+# - Embed query
+# - Search Pinecone
+# - Build context snippet for LLM
+
+
+
 from typing import List, Optional, Dict
 from settings import settings
 from schema import QueryResult, user_namespace

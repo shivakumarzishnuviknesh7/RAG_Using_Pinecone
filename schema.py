@@ -1,3 +1,8 @@
+# Data schemas (Pydantic models)
+# - ChatMessage, QueryResult, etc.
+# - Converts messages to Pinecone vectors
+
+
 from __future__ import annotations
 from enum import Enum
 from typing import Dict, List, Optional

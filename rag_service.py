@@ -1,3 +1,8 @@
+# FastAPI backend service
+# - /ingest : store chat messages + windows in Pinecone
+# - /ask    : retrieve from Pinecone + call OpenAI LLM
+
+
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 import re

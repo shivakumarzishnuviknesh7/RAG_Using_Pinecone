@@ -1,3 +1,9 @@
+# Settings + env vars
+# - Reads from .env (OpenAI, Pinecone keys, etc.)
+# - Validates configs
+
+
+
 from dotenv import load_dotenv
 from pydantic import BaseSettings, Field, validator
 
